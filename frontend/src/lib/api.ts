@@ -5,11 +5,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { secureStorage } from './secureStorage';
 
-const RENDER_API_BASE = 'https://cipher-vault-room.onrender.com/api';
-const isCloudflarePages = typeof window !== 'undefined' && window.location.hostname.endsWith('.pages.dev');
 const configuredApiBase = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
-const selectedApiBase = configuredApiBase ||
-  (isTauri() || isCloudflarePages ? RENDER_API_BASE : '/api');
+const selectedApiBase = configuredApiBase || '/api';
 const API_BASE = selectedApiBase === '/api' || selectedApiBase.endsWith('/api')
   ? selectedApiBase
   : `${selectedApiBase}/api`;
@@ -18,7 +15,20 @@ class ApiClient {
   private token: string | null = null;
 
   constructor() {
-    this.token = isTauri() ? null : (localStorage.getItem('vaultroom_token') || sessionStorage.getItem('vaultroom_token'));
+    if (!isTauri() && typeof sessionStorage !== 'undefined') {
+      this.token = sessionStorage.getItem('vaultroom_token');
+      // Migrate away from localStorage credential persistence
+      if (!this.token && typeof localStorage !== 'undefined') {
+        const legacy = localStorage.getItem('vaultroom_token');
+        if (legacy) {
+          this.token = legacy;
+          sessionStorage.setItem('vaultroom_token', legacy);
+        }
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('vaultroom_token');
+      }
+    }
   }
 
   async initialize() {
@@ -34,18 +44,18 @@ class ApiClient {
       else await secureStorage.delete('session-token');
       return;
     }
-    if (token) {
-      localStorage.setItem('vaultroom_token', token);
-      sessionStorage.setItem('vaultroom_token', token);
-    } else {
+    if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('vaultroom_token');
-      sessionStorage.removeItem('vaultroom_token');
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      if (token) sessionStorage.setItem('vaultroom_token', token);
+      else sessionStorage.removeItem('vaultroom_token');
     }
   }
 
   getToken(): string | null {
-    if (!this.token) {
-      if (!isTauri()) this.token = localStorage.getItem('vaultroom_token') || sessionStorage.getItem('vaultroom_token');
+    if (!this.token && !isTauri() && typeof sessionStorage !== 'undefined') {
+      this.token = sessionStorage.getItem('vaultroom_token');
     }
     return this.token;
   }
@@ -409,6 +419,84 @@ class ApiClient {
   async startHeist(code: string) {
     return this.request<any>(`/rooms/${code}/heist/start`, {
       method: 'POST',
+    });
+  }
+
+  // Explicit Opt-In Cloud Sync (R2 / PostgreSQL)
+  async getStorageStatus() {
+    return this.request<{
+      r2_configured: boolean;
+      storage_backend: string;
+      max_sync_file_bytes: number;
+      local_only_default: boolean;
+    }>('/storage/status');
+  }
+
+  async listCloudSyncItems(code: string, projectId?: string) {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.request<{ items: any[] }>(`/storage/sync/${code}${query}`);
+  }
+
+  async downloadCloudSyncItem(code: string, itemId: string) {
+    return this.request<{
+      id: string;
+      project_id: string;
+      file_path: string;
+      content_hash: string;
+      version: number;
+      encrypted_payload: string;
+      updated_at: string | null;
+    }>(`/storage/sync/${code}/${itemId}`);
+  }
+
+  async upsertCloudSyncItem(
+    code: string,
+    payload: {
+      project_id: string;
+      file_path: string;
+      content_hash: string;
+      expected_version?: number;
+      encrypted_payload: string;
+      explicit_consent: boolean;
+    }
+  ) {
+    return this.request<{
+      id: string;
+      project_id: string;
+      file_path: string;
+      content_hash: string;
+      version: number;
+      storage_backend: string;
+      updated_at: string | null;
+    }>(`/storage/sync/${code}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteCloudSyncItem(code: string, itemId: string) {
+    return this.request<{ status: string; id: string }>(`/storage/sync/${code}/${itemId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Opt-In LaTeX AI Error Assistant
+  async assistLatexError(payload: {
+    error_log: string;
+    snippet: string;
+    line_number?: number;
+    explicit_consent: boolean;
+  }) {
+    return this.request<{
+      diagnosis: string;
+      explanation: string;
+      suggested_line: string;
+      suggestion_note: string;
+      line_number: number;
+      provider: string;
+    }>('/ai/latex-assist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   }
 }

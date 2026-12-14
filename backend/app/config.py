@@ -23,6 +23,21 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./vaultroom.db"
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_RECYCLE: int = 300
+    DB_SSL_MODE: str = "auto"  # "auto", "require", "disable"
+
+    # Optional Cloudflare R2 Object Storage (for explicit Cloud Sync)
+    R2_ENDPOINT_URL: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_BUCKET_NAME: str = ""
+    R2_REGION: str = "auto"
+
+    # Optional AI Error Assistant (strictly opt-in per request)
+    AI_ASSIST_PROVIDER: str = "local_heuristic"
+    OPENAI_API_KEY: str = ""
 
     # Room Configuration
     ROOM_CODE_EXPIRY_HOURS: int = 24
@@ -35,12 +50,45 @@ class Settings(BaseSettings):
 
     @property
     def normalized_database_url(self) -> str:
+        from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
         url = self.DATABASE_URL
         if url.startswith("postgres://"):
-            return url.replace("postgres://", "postgresql+asyncpg://", 1)
-        if url.startswith("postgresql://") and not url.startswith("postgresql+"):
-            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+        elif url.startswith("postgresql://") and not url.startswith("postgresql+"):
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+        # asyncpg does not accept libpq query params like sslmode or channel_binding in URL
+        if url.startswith("postgresql+asyncpg://"):
+            parsed = urlparse(url)
+            qs = parse_qs(parsed.query)
+            qs.pop("sslmode", None)
+            qs.pop("channel_binding", None)
+            new_query = urlencode(qs, doseq=True)
+            url = urlunparse(parsed._replace(query=new_query))
         return url
+
+    @property
+    def database_uses_ssl(self) -> bool:
+        mode = (self.DB_SSL_MODE or "auto").lower()
+        if mode == "disable":
+            return False
+        if mode == "require":
+            return True
+        raw = self.DATABASE_URL.lower()
+        return (
+            "sslmode=require" in raw
+            or "neon.tech" in raw
+            or (self.ENVIRONMENT == "production" and "postgres" in raw and "localhost" not in raw and "127.0.0.1" not in raw)
+        )
+
+    @property
+    def r2_configured(self) -> bool:
+        return bool(
+            self.R2_ENDPOINT_URL
+            and self.R2_ACCESS_KEY_ID
+            and self.R2_SECRET_ACCESS_KEY
+            and self.R2_BUCKET_NAME
+        )
 
     @property
     def cors_origins_list(self) -> List[str]:

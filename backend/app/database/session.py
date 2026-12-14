@@ -10,6 +10,15 @@ pool_kwargs = {}
 if "sqlite" in settings.normalized_database_url:
     connect_args = {"timeout": 30}
     pool_kwargs = {"poolclass": NullPool}
+elif "postgresql" in settings.normalized_database_url:
+    pool_kwargs = {
+        "pool_size": settings.DB_POOL_SIZE,
+        "max_overflow": settings.DB_MAX_OVERFLOW,
+        "pool_pre_ping": True,
+        "pool_recycle": settings.DB_POOL_RECYCLE,
+    }
+    if settings.database_uses_ssl:
+        connect_args = {"ssl": "require"}
 
 # Create async engine
 engine = create_async_engine(
@@ -53,7 +62,24 @@ async def init_db():
             "ALTER TABLE room_members ADD COLUMN is_kicked BOOLEAN DEFAULT 0",
             "ALTER TABLE source_items ADD COLUMN file_data BLOB",
             "ALTER TABLE documents ADD COLUMN collaboration_initialized BOOLEAN DEFAULT 0 NOT NULL",
-            "CREATE INDEX IF NOT EXISTS ix_users_lower_username ON users (LOWER(username))"
+            "CREATE INDEX IF NOT EXISTS ix_users_lower_username ON users (LOWER(username))",
+            """
+            CREATE TABLE IF NOT EXISTS cloud_sync_items (
+                id VARCHAR(36) PRIMARY KEY,
+                room_id VARCHAR(36) NOT NULL,
+                user_id VARCHAR(36) NOT NULL,
+                project_id VARCHAR(64) NOT NULL,
+                file_path VARCHAR(512) NOT NULL,
+                content_hash VARCHAR(128) NOT NULL,
+                version INTEGER DEFAULT 1 NOT NULL,
+                size_bytes INTEGER DEFAULT 0 NOT NULL,
+                storage_backend VARCHAR(20) DEFAULT 'postgres' NOT NULL,
+                r2_object_key VARCHAR(512),
+                encrypted_payload TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            )
+            """
         ]
         if "postgresql" in settings.normalized_database_url or "postgres" in settings.normalized_database_url:
             migration_statements = [
@@ -75,7 +101,24 @@ async def init_db():
                 "ALTER TABLE room_members ADD COLUMN IF NOT EXISTS is_kicked BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE source_items ADD COLUMN IF NOT EXISTS file_data BYTEA",
                 "ALTER TABLE documents ADD COLUMN IF NOT EXISTS collaboration_initialized BOOLEAN DEFAULT FALSE NOT NULL",
-                "CREATE INDEX IF NOT EXISTS ix_users_lower_username ON users (LOWER(username))"
+                "CREATE INDEX IF NOT EXISTS ix_users_lower_username ON users (LOWER(username))",
+                """
+                CREATE TABLE IF NOT EXISTS cloud_sync_items (
+                    id VARCHAR(36) PRIMARY KEY,
+                    room_id VARCHAR(36) NOT NULL,
+                    user_id VARCHAR(36) NOT NULL,
+                    project_id VARCHAR(64) NOT NULL,
+                    file_path VARCHAR(512) NOT NULL,
+                    content_hash VARCHAR(128) NOT NULL,
+                    version INTEGER DEFAULT 1 NOT NULL,
+                    size_bytes INTEGER DEFAULT 0 NOT NULL,
+                    storage_backend VARCHAR(20) DEFAULT 'postgres' NOT NULL,
+                    r2_object_key VARCHAR(512),
+                    encrypted_payload TEXT,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+                )
+                """
             ]
         for stmt in migration_statements:
             try:

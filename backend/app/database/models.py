@@ -193,3 +193,22 @@ class WaitingRoomRequest(Base):
     user = relationship("User", foreign_keys=[user_id])
     reviewer = relationship("User", foreign_keys=[reviewed_by])
 
+
+class CloudSyncItem(Base):
+    """Metadata and optional encrypted payload/R2 reference for explicitly cloud-synced files."""
+    __tablename__ = "cloud_sync_items"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    room_id = Column(String(36), ForeignKey("rooms.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    project_id = Column(String(64), index=True, nullable=False)
+    file_path = Column(String(512), nullable=False)
+    content_hash = Column(String(128), nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    size_bytes = Column(Integer, default=0, nullable=False)
+    storage_backend = Column(String(20), default="postgres", nullable=False)  # "r2" or "postgres"
+    r2_object_key = Column(String(512), nullable=True)
+    encrypted_payload = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+

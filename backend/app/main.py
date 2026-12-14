@@ -21,6 +21,8 @@ from app.api.approvals import router as approvals_router
 from app.api.vault import router as vault_router
 from app.api.sources import router as sources_router
 from app.api.security import router as security_router
+from app.api.storage import router as storage_router
+from app.storage.r2 import r2_client
 
 import asyncio
 import logging
@@ -73,14 +75,25 @@ app.include_router(approvals_router, prefix="/api")
 app.include_router(vault_router, prefix="/api")
 app.include_router(sources_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
+app.include_router(storage_router, prefix="/api")
 
 @app.get("/health")
 @app.get("/api/health")
 async def health_check():
+    db_ok = False
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(select(1))
+            db_ok = True
+    except Exception as exc:
+        logger.error(f"[HEALTH DB ERROR] {exc.__class__.__name__}")
     return {
-        "status": "ok",
+        "status": "ok" if db_ok else "degraded",
         "service": "vaultroom-backend",
         "environment": settings.ENVIRONMENT,
+        "database_connected": db_ok,
+        "database_ssl": settings.database_uses_ssl,
+        "r2_configured": r2_client.is_configured,
         "active_rooms": len(manager.active_rooms),
         "zero_knowledge_enforced": True
     }

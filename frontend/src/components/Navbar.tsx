@@ -12,7 +12,8 @@ import {
   PanelLeft,
   PanelRight,
   Radio,
-  Cpu
+  Cpu,
+  FileCode
 } from 'lucide-react';
 import { ConnectionState } from '../lib/websocket';
 
@@ -36,6 +37,7 @@ interface NavbarProps {
   onToggleLeftSidebar?: () => void;
   isRightCollapsed?: boolean;
   onToggleRightSidebar?: () => void;
+  onOpenLatexStudio?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -56,10 +58,23 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleLeftSidebar,
   isRightCollapsed = false,
   onToggleRightSidebar,
+  onOpenLatexStudio,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const copyCode = () => {
     if (!roomCode) return;
@@ -152,11 +167,26 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Right: Real Connection State, Security Actions & User */}
       <div className="flex items-center space-x-2.5">
-        {/* Connection State Indicator */}
-        <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#0b1115] border border-[rgba(100,220,205,0.16)]">
+        {/* LaTeX Studio Launch Button (Lazy-Loaded) */}
+        {roomCode && onOpenLatexStudio && (
+          <button
+            type="button"
+            onClick={onOpenLatexStudio}
+            title="Open VaultRoom LaTeX Studio (Local-First + Companion)"
+            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#10bfa5]/15 hover:bg-[#10bfa5]/25 border border-[#10bfa5]/40 text-[#21d4e5] text-xs font-mono transition-all"
+          >
+            <FileCode className="w-3.5 h-3.5 text-[#10bfa5]" />
+            <span className="hidden lg:inline">LaTeX Studio</span>
+          </button>
+        )}
+
+        {/* Online/Offline & Connection State Indicator */}
+        <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#0b1115] border border-[rgba(100,220,205,0.16)]" title={isOnline ? `Network Online · WS: ${connectionState}` : 'Network Offline (Local-first mode active)'}>
           <span
             className={`w-2 h-2 rounded-full ${
-              connectionState === 'connected'
+              !isOnline
+                ? 'bg-amber-400'
+                : connectionState === 'connected'
                 ? 'bg-[#10bfa5] shadow-[0_0_8px_rgba(16,191,165,0.8)]'
                 : connectionState === 'connecting' || connectionState === 'reconnecting'
                 ? 'bg-amber-400 animate-ping'
@@ -164,7 +194,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           />
           <span className="font-mono text-[11px] capitalize text-[#91a4a7]">
-            {connectionState}
+            {isOnline ? connectionState : 'offline'}
           </span>
         </div>
 

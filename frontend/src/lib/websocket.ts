@@ -46,31 +46,25 @@ export class VaultWebSocket {
   }
 
   public getWsUrl(): string {
-    // 1. Check if VITE_WS_URL environment variable is provided
+    // 1. Check explicit VITE_WS_URL environment variable
     const envWs = import.meta.env?.VITE_WS_URL;
     if (envWs) {
-      const base = envWs.endsWith('/') ? envWs.slice(0, -1) : envWs;
+      const base = envWs.replace(/\/+$/, '');
       return `${base}/ws/${this.roomCode}?token=${encodeURIComponent(this.token)}`;
     }
 
-    // Cloudflare Pages hosts only the static frontend. If the build-time
-    // WebSocket URL was omitted, keep collaboration on the shared Render API.
-    if (typeof window !== 'undefined' && window.location.hostname.endsWith('.pages.dev')) {
-      return `wss://cipher-vault-room.onrender.com/ws/${this.roomCode}?token=${encodeURIComponent(this.token)}`;
+    // 2. Derive WebSocket origin from VITE_API_URL when configured (e.g. Koyeb backend)
+    const envApi = import.meta.env?.VITE_API_URL;
+    if (envApi && /^https?:\/\//i.test(envApi)) {
+      const apiUrl = new URL(envApi);
+      const wsProto = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${wsProto}//${apiUrl.host}/ws/${this.roomCode}?token=${encodeURIComponent(this.token)}`;
     }
 
-    // Tauri's webview host is not the API host. Use the same shared Render
-    // service as the browser client for REST and WebSocket traffic.
-    if (isTauri()) {
-      return `wss://cipher-vault-room.onrender.com/ws/${this.roomCode}?token=${encodeURIComponent(this.token)}`;
-    }
-
-    // 2. Dynamic origin detection (Works locally & on Render single-service)
+    // 3. Dynamic origin detection (works locally with Vite proxy & single-service deployments)
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const isLocalDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-
-    // If running in local Vite development server on port 5173/5174/etc, target backend port 8000
-    const host = isLocalDev && window.location.port !== '8000'
+    const host = isLocalDev && window.location.port !== '8000' && !isTauri()
       ? `${window.location.hostname}:8000`
       : window.location.host;
 
