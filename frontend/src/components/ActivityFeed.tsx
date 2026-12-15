@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Terminal, ChevronUp, ChevronDown, Shield, AlertTriangle, Filter } from 'lucide-react';
 import { ResizeDivider } from './ResizeDivider';
 
@@ -33,7 +33,9 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({ events, isLocked }) 
   });
 
   const [filter, setFilter] = useState<'all' | 'real' | 'simulated' | 'alerts'>('all');
+  const [scrollTop, setScrollTop] = useState(0);
   const baseHeightRef = useRef(feedHeight);
+  const ROW_HEIGHT = 28;
 
   const handleStartResize = () => {
     baseHeightRef.current = feedHeight;
@@ -62,12 +64,24 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({ events, isLocked }) 
     });
   };
 
-  const filteredEvents = events.filter((e) => {
-    if (filter === 'real') return !e.is_simulated;
-    if (filter === 'simulated') return e.is_simulated;
-    if (filter === 'alerts') return ['warning', 'critical', 'alert'].includes(e.severity);
-    return true;
-  });
+  const filteredEvents = useMemo(
+    () =>
+      events.filter((e) => {
+        if (filter === 'real') return !e.is_simulated;
+        if (filter === 'simulated') return e.is_simulated;
+        if (filter === 'alerts') return ['warning', 'critical', 'alert'].includes(e.severity);
+        return true;
+      }),
+    [events, filter]
+  );
+
+  const shouldVirtualize = filteredEvents.length > 40;
+  const startIdx = shouldVirtualize ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 6) : 0;
+  const visibleCount = shouldVirtualize ? Math.ceil(feedHeight / ROW_HEIGHT) + 12 : filteredEvents.length;
+  const endIdx = Math.min(filteredEvents.length, startIdx + visibleCount);
+  const visibleEvents = shouldVirtualize ? filteredEvents.slice(startIdx, endIdx) : filteredEvents;
+  const topPad = shouldVirtualize ? startIdx * ROW_HEIGHT : 0;
+  const bottomPad = shouldVirtualize ? Math.max(0, (filteredEvents.length - endIdx) * ROW_HEIGHT) : 0;
 
   const allCount = events.length;
   const realCount = events.filter((e) => !e.is_simulated).length;
@@ -184,15 +198,22 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({ events, isLocked }) 
         </div>
       </div>
 
-      {/* Terminal Event List */}
+      {/* Terminal Event List (Virtualized for large audit streams) */}
       {!collapsed && (
-        <div className="flex-1 overflow-y-auto p-2 font-mono text-[11px] space-y-1">
+        <div
+          className="flex-1 overflow-y-auto p-2 font-mono text-[11px] space-y-1"
+          onScroll={(e) => {
+            if (shouldVirtualize) setScrollTop(e.currentTarget.scrollTop);
+          }}
+        >
           {filteredEvents.length === 0 ? (
             <div className="text-[#91a4a7]/60 italic py-4 text-center">
               No audit stream events recorded in current filter.
             </div>
           ) : (
-            filteredEvents.map((e) => {
+            <>
+              {topPad > 0 && <div style={{ height: `${topPad}px` }} aria-hidden="true" />}
+              {visibleEvents.map((e) => {
               const dateStr = new Date(e.timestamp).toLocaleTimeString();
               const isSim = e.is_simulated;
               const severityColor =
@@ -237,7 +258,9 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({ events, isLocked }) 
                   </span>
                 </div>
               );
-            })
+            })}
+              {bottomPad > 0 && <div style={{ height: `${bottomPad}px` }} aria-hidden="true" />}
+            </>
           )}
         </div>
       )}

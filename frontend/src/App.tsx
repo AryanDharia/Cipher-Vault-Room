@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { RightSidebar } from './components/RightSidebar';
@@ -15,6 +15,8 @@ import { VaultWebSocket, ConnectionState, RoomUser } from './lib/websocket';
 import { encryptEnvelope, decryptEnvelope, deriveRoomKey, clearDerivedKeyCache } from './lib/crypto';
 import { secureStorage } from './lib/secureStorage';
 import { upsertSource, dedupeSources, removeSourceById } from './lib/sourceList';
+
+const LazyLatexStudio = React.lazy(() => import('./components/LatexStudio'));
 
 export function App() {
   // Authentication & User State
@@ -56,6 +58,7 @@ export function App() {
   const [memberToKick, setMemberToKick] = useState<any | null>(null);
   const [showRoomSettingsModal, setShowRoomSettingsModal] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [showLatexStudio, setShowLatexStudio] = useState(false);
   const [previewSource, setPreviewSource] = useState<any | null>(null);
   const [isUploadingSource, setIsUploadingSource] = useState(false);
   const uploadingSourceLockRef = useRef(false);
@@ -998,6 +1001,7 @@ export function App() {
             onToggleLeftSidebar={handleToggleLeftSidebar}
             isRightCollapsed={isRightCollapsed}
             onToggleRightSidebar={handleToggleRightSidebar}
+            onOpenLatexStudio={() => setShowLatexStudio(true)}
           />
         </div>
       )}
@@ -1275,6 +1279,18 @@ export function App() {
           setPreviewSource(null);
         }}
       />
+
+      {/* Lazy-Loaded VaultRoom LaTeX Studio */}
+      {showLatexStudio && (
+        <Suspense fallback={null}>
+          <LazyLatexStudio
+            isOpen={showLatexStudio}
+            roomCode={roomCode}
+            roomKey={roomKey}
+            onClose={() => setShowLatexStudio(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
